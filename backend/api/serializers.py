@@ -64,3 +64,40 @@ class FreezeSerializer(serializers.ModelSerializer):
 class EndFreezeSerializer(serializers.Serializer):
     # The user's local date, since the server's date may be different in another time zone
     today = serializers.DateField()
+
+
+class SignUpSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_username(self, username):
+        from django.contrib.auth.models import User
+        from django.contrib.auth.validators import UnicodeUsernameValidator
+
+        # Same rules as Django's admin: letters, digits, and @ . + - _ only
+        UnicodeUsernameValidator()(username)
+        # Usernames are matched without caring about case, so "Alice" and "alice" can't both exist
+        if User.objects.filter(username__iexact=username).exists():
+            raise serializers.ValidationError("That username is already taken.")
+        return username
+
+    def validate(self, data):
+        from django.contrib.auth.models import User
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError
+
+        # Check the password against the rules in settings.AUTH_PASSWORD_VALIDATORS,
+        # including that it isn't too similar to the username
+        try:
+            validate_password(data["password"], user=User(username=data["username"]))
+        except ValidationError as error:
+            raise serializers.ValidationError({"password": list(error.messages)})
+        return data
+
+    def create(self, validated_data):
+        from django.contrib.auth.models import User
+
+        # create_user hashes the password instead of saving it as plain text
+        return User.objects.create_user(
+            username=validated_data["username"], password=validated_data["password"]
+        )

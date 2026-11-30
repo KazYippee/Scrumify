@@ -3,7 +3,8 @@ from rest_framework.authtoken.views import obtain_auth_token
 from . import views
 
 urlpatterns = [
-    path("login/", obtain_auth_token),
+    path("login/", obtain_auth_token, name="login"),
+    path("signup/", views.signup, name="signup"),
     path("freeze/", views.freeze, name="freeze"),
     path("freeze/end/", views.end_freeze, name="freeze-end"),
     path("chores/", views.chore_list),
