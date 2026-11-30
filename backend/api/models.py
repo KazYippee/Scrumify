@@ -33,6 +33,9 @@ class Chore(models.Model):
                     chore_id=self.pk, defaults=completed,
                 )
 
+                Reminder.objects.using(using).filter(chore_id=self.pk).delete()
+
+
     def __str__(self):
         return self.description
 
@@ -69,6 +72,7 @@ class Reminder(models.Model):
         on_delete=models.CASCADE,
         related_name="reminder",
     )
+    remind_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

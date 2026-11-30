@@ -1,4 +1,12 @@
 // Data we expect to receive for each chore from the server (DJANGO)
+export type ChoreReminder = {
+  id: number;
+  chore: number;
+  remind_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Chore = {
   id: number;
   description: string;
@@ -6,10 +14,13 @@ export type Chore = {
   due_time?: string;
   status: "todo" | "in_progress" | "done";
   points: number;
+  reminder?: ChoreReminder | null;
 };
 
 // Editing sends the editable fields, while DJANGO keeps the existing ID
-export type ChoreForm = Omit<Chore, "id">;
+export type ChoreForm = Omit<Chore, "id" | "reminder"> & {
+  reminder: { remind_at: string } | null;
+};
 
 // The user's routine freeze, both dates use YYYY-MM-DD and include the end date
 export type Freeze = {

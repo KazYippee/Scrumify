@@ -19,11 +19,30 @@ export default function ChoreEditor({ chore, saving, onSave, onCancel }: ChoreEd
     due_time: chore?.due_time?.slice(0, 5) ?? "12:00",
     status: chore?.status ?? "todo",
     points: chore?.points ?? 0,
+    reminder: null,
+  });
+
+  const [hasReminder, setHasReminder] = useState(!!chore?.reminder);
+
+  const [remindAt, setRemindAt] = useState(() => {
+    if (!chore?.reminder?.remind_at) return "";
+
+    const date = new Date(chore.reminder.remind_at);
+    const offset = date.getTimezoneOffset() * 60000;
+
+    return new Date(date.getTime() - offset).toISOString().slice(0, 16);
   });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!saving) void onSave(form);
+    if (!saving) {
+      void onSave({
+        ...form,
+        reminder: hasReminder
+          ? { remind_at: new Date(remindAt).toISOString() }
+          : null,
+      });
+    }
   }
 
   return (
@@ -59,6 +78,25 @@ export default function ChoreEditor({ chore, saving, onSave, onCancel }: ChoreEd
           <input type="number" required value={form.points}
             onChange={(event) => setForm({ ...form, points: Number(event.target.value) })} />
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={hasReminder}
+            onChange={(event) => setHasReminder(event.target.checked)}
+          />
+          Add reminder
+        </label>
+        {hasReminder && (
+          <label>
+            Reminder date and time
+            <input
+              type="datetime-local"
+              required
+              value={remindAt}
+              onChange={(event) => setRemindAt(event.target.value)}
+            />
+          </label>
+        )}
         <div className="row">
           <button type="submit">{saving ? "Saving" : "Save"}</button>
           <button className="cancel" type="button" onClick={onCancel}>Cancel</button>

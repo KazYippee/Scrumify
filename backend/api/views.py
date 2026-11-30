@@ -3,13 +3,9 @@ import datetime
 from django.db import IntegrityError, transaction
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from .models import Chore, Freeze, Reminder, RewardRedemption
+from .models import Chore, ChorePointAward, Freeze, Reminder, RewardRedemption
 from .rewards import REWARDS, points_balance
-from django.db import transaction
 from django.db.models import Sum
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from .models import Chore, ChorePointAward, Freeze, Reminder
 from .serializers import (
     ChoreSerializer,
     EndFreezeSerializer,
@@ -19,21 +15,62 @@ from .serializers import (
     RewardRedemptionSerializer,
 )
 
-
 @api_view(["GET", "POST"])
 def chore_list(request):
     chores = Chore.objects.filter(owner=request.user).order_by("id")
+
     if request.method == "POST":
-        serializer = ChoreSerializer(data=request.data)
-        if serializer.is_valid():
-            serializer.save(owner=request.user)
-            return Response(serializer.data, status=201)
-        return Response(serializer.errors, status=400)
+        data = request.data.copy()
+        has_reminder = "reminder" in data
+        reminder_data = data.pop("reminder", None)
+
+        serializer = ChoreSerializer(data=data)
+
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=400)
+
+        if has_reminder and reminder_data is not None:
+            if not isinstance(reminder_data, dict):
+                return Response(
+                    {"reminder": "Invalid reminder data."},
+                    status=400,
+                )
+
+            if serializer.validated_data.get("status", "todo") == "done":
+                return Response(
+                    {"reminder": "Completed chores cannot have reminders."},
+                    status=400,
+                )
+
+            reminder_serializer = ReminderSerializer(
+                data=reminder_data
+            )
+
+            if not reminder_serializer.is_valid():
+                return Response(
+                    {"reminder": reminder_serializer.errors},
+                    status=400,
+                )
+
+        with transaction.atomic():
+            chore = serializer.save(owner=request.user)
+
+            if has_reminder and reminder_data is not None:
+                reminder_serializer.save(
+                    owner=request.user,
+                    chore=chore,
+                )
+
+        return Response(ChoreSerializer(chore).data, status=201)
 
     with transaction.atomic():
         data = ChoreSerializer(chores, many=True).data
         balance = points_balance(request.user)
-    return Response({"chores": data, "points_balance": balance})
+
+    return Response({
+        "chores": data,
+        "points_balance": balance,
+    })
 
 
 @api_view(["GET", "POST"])
@@ -129,6 +166,34 @@ def reminder_list(request):
     serializer = ReminderSerializer(reminders, many=True)
     return Response({"reminders": serializer.data})
 
+@api_view(["GET", "PUT", "DELETE"])
+def reminder_detail(request, reminder_id):
+    try:
+        reminder = Reminder.objects.get(
+            id=reminder_id,
+            owner=request.user
+        )
+    except Reminder.DoesNotExist:
+        return Response({"error": "Reminder not found"}, status=404)
+
+    if request.method == "GET":
+        return Response(ReminderSerializer(reminder).data)
+
+    if request.method == "DELETE":
+        reminder.delete()
+        return Response(status=204)
+
+    serializer = ReminderSerializer(
+        reminder,
+        data=request.data,
+        partial=False
+    )
+
+    if serializer.is_valid():
+        serializer.save(owner=request.user)
+        return Response(serializer.data)
+
+    return Response(serializer.errors, status=400)
 
 @api_view(["GET", "PUT", "PATCH", "DELETE"])
 def chore_detail(request, chore_id):
@@ -138,22 +203,78 @@ def chore_detail(request, chore_id):
         return Response({"error": "Chore not found"}, status=404)
 
     if request.method == "GET":
-        serializer = ChoreSerializer(chore)
-        return Response(serializer.data)
+        return Response(ChoreSerializer(chore).data)
 
     if request.method == "DELETE":
         chore.delete()
         return Response(status=204)
 
-    serializer = ChoreSerializer(chore, data=request.data, partial=request.method == "PATCH")
-    if serializer.is_valid():
-        # A due date the user picks by hand shouldn't be moved again when a freeze ends early
+    data = request.data.copy()
+    has_reminder = "reminder" in data
+    reminder_data = data.pop("reminder", None)
+
+    serializer = ChoreSerializer(
+        chore,
+        data=data,
+        partial=request.method == "PATCH",
+    )
+
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=400)
+
+    new_status = serializer.validated_data.get("status", chore.status)
+
+    reminder_serializer = None
+
+    if has_reminder and reminder_data is not None:
+        if not isinstance(reminder_data, dict):
+            return Response(
+                {"reminder": "Invalid reminder data."},
+                status=400,
+            )
+
+        if new_status == "done":
+            return Response(
+                {"reminder": "Completed chores cannot have reminders."},
+                status=400,
+            )
+
+        reminder_serializer = ReminderSerializer(data=reminder_data)
+
+        if not reminder_serializer.is_valid():
+            return Response(
+                {"reminder": reminder_serializer.errors},
+                status=400,
+            )
+
+    with transaction.atomic():
         new_due = serializer.validated_data.get("due_date", chore.due_date)
+
         if new_due != chore.due_date:
             chore.frozen_by.clear()
-        serializer.save()
-        return Response(serializer.data)
-    return Response(serializer.errors, status=400)
+
+        chore = serializer.save()
+
+        if chore.status == "done":
+            chore.reminder.delete() if hasattr(chore, "reminder") else None
+
+        elif has_reminder:
+            if reminder_data is None:
+                Reminder.objects.filter(chore=chore).delete()
+
+            else:
+                reminder = Reminder.objects.filter(chore=chore).first()
+
+                if reminder:
+                    reminder.remind_at = reminder_serializer.validated_data["remind_at"]
+                    reminder.save(update_fields=["remind_at", "updated_at"])
+                else:
+                    reminder_serializer.save(
+                        owner=request.user,
+                        chore=chore,
+                    )
+
+    return Response(ChoreSerializer(chore).data)
 
 
 def shift_due_dates(chores, days):
