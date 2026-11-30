@@ -15,12 +15,11 @@ export default function ReminderPopup({
   onClose,
 }: ReminderPopupProps) {
   const reminderChores = reminders
-    .map((reminder) =>
-      chores.find((chore) => chore.id === reminder.chore)
-    )
+    .map((reminder) => ({
+      reminder, chore: chores.find((chore) => chore.id === reminder.chore)}))
     .filter(
-      (chore): chore is Chore =>
-        chore !== undefined && chore.status !== "done"
+      (item): item is {reminder: Reminder; chore: Chore} =>
+        item.chore !== undefined && item.chore.status !== "done" && new Date(item.reminder.remind_at).getTime() <= Date.now()
     );
 
   return (
@@ -55,17 +54,19 @@ export default function ReminderPopup({
           {reminderChores.length === 0 ? (
             <p>No upcoming reminders. You're all caught up!</p>
           ) : (
-            reminderChores.map((chore) => (
+            reminderChores.map(({reminder, chore}) => (
               <div key={chore.id} className="reminder-item">
                 <div className="reminder-item-icon">🔔</div>
 
                 <div>
                   <h3>{chore.description}</h3>
                   <p>
-                    Due{" "}
-                    {new Date(
-                      `${chore.due_date}T00:00:00`
-                    ).toLocaleDateString()}
+                    Reminder:{" "}
+                    {new Date(reminder.remind_at).toLocaleString([], {dateStyle: "medium", timeStyle: "short",})}
+                  </p>
+                  <p>
+                    Chore due:{" "}
+                    {new Date(`${chore.due_date}T00:00:00`).toLocaleDateString()}
                   </p>
                 </div>
               </div>

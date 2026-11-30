@@ -2,7 +2,23 @@ from rest_framework import serializers
 from .models import Chore, Freeze, Reminder, RewardRedemption
 from .rewards import REWARDS
 
+class ReminderSerializer(serializers.ModelSerializer):
+    chore = serializers.PrimaryKeyRelatedField(queryset=Chore.objects.all(), required=False)   
+    remind_at = serializers.DateTimeField(required=True)
+
+    class Meta:
+        model = Reminder
+        fields = [
+            "id",
+            "chore",
+            "remind_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
 class ChoreSerializer(serializers.ModelSerializer):
+    reminder = ReminderSerializer(read_only=True)
     def update(self, instance, validated_data):
         for field, value in validated_data.items():
             setattr(instance, field, value)
@@ -12,7 +28,7 @@ class ChoreSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Chore
-        fields = ["id", "description", "due_date", "due_time", "status", "points"]
+        fields = ["id", "description", "due_date", "due_time", "status", "points", "reminder",]
         read_only_fields = ["id"]
 
 
@@ -26,19 +42,6 @@ class RewardRedemptionSerializer(serializers.ModelSerializer):
         model = RewardRedemption
         fields = ["id", "request_id", "reward_id", "reward_name", "points", "redeemed_at"]
         read_only_fields = fields
-
-
-class ReminderSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Reminder
-        fields = [
-            "id",
-            "chore",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["id", "created_at", "updated_at"]
-
 
 class FreezeSerializer(serializers.ModelSerializer):
     days = serializers.IntegerField(read_only=True)
