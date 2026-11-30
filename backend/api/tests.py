@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django.contrib.auth.models import User
 from django.test import TestCase
+from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 from django.urls import reverse
 
@@ -490,3 +491,86 @@ class FreezeApiTests(APITestCase):
         self.assertEqual(self.client.get(self.url).status_code, 401)
         self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 401)
         self.assertEqual(self.client.post(self.end_url, {}, format="json").status_code, 401)
+
+
+class SignUpTests(APITestCase):
+    def setUp(self):
+        self.url = reverse("signup")
+
+    def sign_up(self, username="newuser", password="sturdy-maple-42"):
+        return self.client.post(self.url, {"username": username, "password": password}, format="json")
+
+    def test_sign_up_creates_user_and_returns_token(self):
+        response = self.sign_up()
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(username="newuser")
+        self.assertEqual(response.json()["token"], Token.objects.get(user=user).key)
+        self.assertEqual(response.json()["username"], "newuser")
+
+    def test_password_is_hashed(self):
+        self.sign_up()
+        user = User.objects.get(username="newuser")
+        self.assertNotEqual(user.password, "sturdy-maple-42")
+        self.assertTrue(user.check_password("sturdy-maple-42"))
+
+    def test_token_works_for_the_api(self):
+        token = self.sign_up().json()["token"]
+        response = self.client.get("/api/chores/", HTTP_AUTHORIZATION=f"Token {token}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["chores"], [])
+
+    def test_new_user_can_log_in(self):
+        self.sign_up()
+        response = self.client.post(
+            reverse("login"), {"username": "newuser", "password": "sturdy-maple-42"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("token", response.json())
+
+    def test_taken_username_is_rejected(self):
+        User.objects.create_user(username="alice", password="alice-password")
+        response = self.sign_up(username="alice")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("username", response.json())
+        self.assertEqual(User.objects.filter(username="alice").count(), 1)
+
+    def test_username_check_ignores_case(self):
+        User.objects.create_user(username="alice", password="alice-password")
+        response = self.sign_up(username="ALICE")
+        self.assertEqual(response.status_code, 400)
+
+    def test_username_with_bad_characters_is_rejected(self):
+        response = self.sign_up(username="bad name!")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("username", response.json())
+
+    def test_short_password_is_rejected(self):
+        response = self.sign_up(password="short1")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password", response.json())
+        self.assertFalse(User.objects.filter(username="newuser").exists())
+
+    def test_common_password_is_rejected(self):
+        response = self.sign_up(password="password123")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password", response.json())
+
+    def test_all_number_password_is_rejected(self):
+        response = self.sign_up(password="8675309123")
+        self.assertEqual(response.status_code, 400)
+
+    def test_password_like_username_is_rejected(self):
+        response = self.sign_up(username="pineapple", password="pineapple1")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password", response.json())
+
+    def test_missing_fields_are_rejected(self):
+        response = self.client.post(self.url, {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("username", response.json())
+        self.assertIn("password", response.json())
+
+    def test_sign_up_works_with_a_stale_token(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Token not-a-real-token")
+        response = self.sign_up()
+        self.assertEqual(response.status_code, 201)

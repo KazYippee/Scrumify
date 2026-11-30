@@ -1,7 +1,9 @@
 import datetime
 
 from django.db import IntegrityError, transaction
-from rest_framework.decorators import api_view
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from .models import Chore, ChorePointAward, Freeze, Reminder, RewardRedemption
 from .rewards import REWARDS, points_balance
@@ -13,6 +15,7 @@ from .serializers import (
     RedeemRewardSerializer,
     ReminderSerializer,
     RewardRedemptionSerializer,
+    SignUpSerializer,
 )
 
 @api_view(["GET", "POST"])
@@ -334,3 +337,21 @@ def end_freeze(request):
             shift_due_dates(current.shifted_chores.all(), -unused)
         current.delete()
     return Response(status=204)
+
+@api_view(["POST"])
+# Anyone can create an account, and an old token in the request shouldn't get in the way
+@authentication_classes([])
+@permission_classes([AllowAny])
+def signup(request):
+    serializer = SignUpSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(serializer.errors, status=400)
+    try:
+        with transaction.atomic():
+            user = serializer.save()
+            token = Token.objects.create(user=user)
+    except IntegrityError:
+        # Someone else took the username between the check and the save
+        return Response({"username": ["That username is already taken."]}, status=400)
+    # Return a token so the new user is signed in right away, the same as after logging in
+    return Response({"token": token.key, "username": user.username}, status=201)
