@@ -1,12 +1,12 @@
-// Displays sign-in or the signed-in user's chores, with editing, refreshing, and error messages
+// Displays the signed-in user's chores, or sends signed out visitors to the login page, with editing, refreshing, and error messages
 "use client";
 
 import ChoreCard from "./ChoreCard";
 import ChoreEditor from "./ChoreEditor";
 import FreezePanel from "./FreezePanel";
-import SignInForm from "./SignInForm";
-import { useState } from "react";
-import { useAuth } from "./useAuth";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useAuth } from "../auth/useAuth";
 import { useChores } from "./useChores";
 import { useReminders } from "../reminders/useReminders";
 import ReminderPopup from "../reminders/ReminderPopup";
@@ -23,9 +23,15 @@ const COLUMNS: { key: Chore["status"]; label: string }[] = [
 ];
 
 export default function ChoresView() {
-  const { token, signIn, signOut } = useAuth();
-  if (token === null) return <p className="page">Checking saved login...</p>;
-  if (!token) return <SignInForm onSignIn={signIn} />;
+  const router = useRouter();
+  const { token, signOut } = useAuth();
+
+  // An empty token means nobody is signed in, null means the browser hasn't checked yet
+  useEffect(() => {
+    if (token === "") router.replace("/login/");
+  }, [token, router]);
+
+  if (!token) return <p className="page">Checking saved login...</p>;
 
   // A different token creates a fresh list, clearing the previous account's chores and edits
   return <SignedInChores key={token} token={token} onSignOut={signOut} />;
